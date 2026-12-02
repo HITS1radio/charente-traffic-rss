@@ -63,9 +63,14 @@ jobs:
         uses: actions/configure-pages@v6
 
       - name: Preparer la publication
+        run: |
+          mkdir -p public
+          cp feed.xml public/feed.xml
+
+      - name: Uploader le flux RSS
         uses: actions/upload-pages-artifact@v5
         with:
-          path: .
+          path: public
 
       - name: Publier le flux RSS
         id: deployment
