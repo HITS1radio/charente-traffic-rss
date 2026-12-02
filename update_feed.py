@@ -1,357 +1,456 @@
 
-import hashlib
-import os
 import re
+import hashlib
+import html
 import xml.etree.ElementTree as ET
 
 from datetime import datetime, timezone
 from email.utils import format_datetime
-from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 
-# --------------------------------------------------
-# CONFIGURATION
-# --------------------------------------------------
-
-BASE = "https://livetrafik.com"
-
-SOURCES = {
-    "TRAVAUX": BASE + "/fr/travaux/nouvelle-aquitaine/charente",
-    "ACCIDENTS": BASE + "/fr/accidents/nouvelle-aquitaine/charente",
-    "INFO TRAFIC": BASE + "/fr/info-trafic/nouvelle-aquitaine/charente",
-}
+# ==================================================
+# HITS 1 - CHARente TRAFFIC RSS
+# ==================================================
 
 RSS_FILE = "feed.xml"
+
+DEPARTMENT = "16"
+DEPARTMENT_NAME = "Charente"
+
 PARIS = ZoneInfo("Europe/Paris")
 
-# Heures françaises autorisées
 ALLOWED_HOURS = {8, 9, 10, 13, 14}
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; Hits1TrafficRSS/1.0)"
-}
 
 MAX_ITEMS = 100
 
+# Sources officielles Bison Fute
 
-# --------------------------------------------------
-# OUTILS
-# --------------------------------------------------
+SOURCES = [
+    {
+        "name": "Evenements routiers",
+        "url": (
+            "https://tipi.bison-fute.gouv.fr/"
+            "bison-fute-ouvert/publicationsDIR/"
+            "Evenementiel-DIR/cnir/"
+            "RecapTraficFranceEntiere.html"
+        ),
+        "type": "TRAFIC",
+    },
+    {
+        "name": "Chantiers en cours",
+        "url": (
+            "https://tipi.bison-fute.gouv.fr/"
+            "bison-fute-ouvert/publicationsDIR/"
+            "Evenementiel-DIR/cnir/"
+            "RecapChantiersEnCours.html"
+        ),
+        "type": "TRAVAUX",
+    },
+    {
+        "name": "Chantiers previsionnels",
+        "url": (
+            "https://tipi.bison-fute.gouv.fr/"
+            "bison-fute-ouvert/publicationsDIR/"
+            "Evenementiel-DIR/cnir/"
+            "RecapChantiersPrevi.html"
+        ),
+        "type": "TRAVAUX",
+    },
+]
 
-def clean_text(text):
-    return re.sub(r"\s+", " ", text or "").strip()
+
+# ==================================================
+# SESSION HTTP AVEC NOUVELLES TENTATIVES
+# ==================================================
+
+session = requests.Session()
+
+session.headers.update({
+    "User-Agent": "Hits1-Charente-Traffic-RSS/2.0",
+    "Accept": "text/html,application/xhtml+xml",
+    "Accept-Language": "fr-FR,fr;q=0.9",
+})
+
+retry = Retry(
+    total=3,
+    backoff_factor=2,
+    status_forcelist=[429, 500, 502, 503, 504],
+    allowed_methods=["GET"],
+)
+
+adapter = HTTPAdapter(max_retries=retry)
+
+session.mount("https://", adapter)
+session.mount("http://", adapter)
 
 
-def get_page(url):
-    response = requests.get(
-        url,
-        headers=HEADERS,
-        timeout=30
+# ==================================================
+# NETTOYAGE DES TEXTES
+# ==================================================
+
+def clean_text(value):
+
+    value = html.unescape(value or "")
+    value = value.replace("\xa0", " ")
+
+    return re.sub(r"\s+", " ", value).strip()
+
+
+# ==================================================
+# TELECHARGEMENT DES SOURCES
+# ==================================================
+
+def download_source(source):
+
+    print("Lecture :", source["name"])
+
+    response = session.get(
+        source["url"],
+        timeout=45,
     )
+
     response.raise_for_status()
 
-    return BeautifulSoup(response.text, "html.parser")
-
-
-def make_guid(url):
-    return hashlib.sha256(
-        url.encode("utf-8")
-    ).hexdigest()
-
-
-# --------------------------------------------------
-# LECTURE DES PAGES LIVETRAFIK
-# --------------------------------------------------
-
-def fetch_events(category, page_url):
-
-    print("Lecture de :", category)
-
-    soup = get_page(page_url)
-
-    event_urls = set()
-
-    for link in soup.find_all("a", href=True):
-
-        href = urljoin(page_url, link["href"])
-
-        if "/fr/signalement/" in href:
-            event_urls.add(href)
-
-    print(
-        len(event_urls),
-        "fiche(s) trouvée(s) pour",
-        category
+    soup = BeautifulSoup(
+        response.content,
+        "html.parser",
     )
 
-    events = {}
+    for element in soup([
+        "script",
+        "style",
+        "noscript",
+    ]):
+        element.decompose()
 
-    for event_url in sorted(event_urls):
+    text = soup.get_text("\n", strip=True)
 
-        try:
-            detail = get_page(event_url)
+    text = text.replace("\xa0", " ")
 
-            heading = detail.find("h1")
+    if "Département" not in text:
+        raise RuntimeError(
+            "La page reçue ne semble pas être "
+            "le récapitulatif Bison Futé attendu."
+        )
 
-            if heading:
-                title = clean_text(heading.get_text())
-            else:
-                title = clean_text(detail.title.get_text()) \
-                    if detail.title else category
-
-            page_text = clean_text(
-                detail.get_text(" ", strip=True)
-            )
-
-            # On récupère les informations utiles
-            # présentes sur la fiche LiveTrafik.
-
-            useful_parts = []
-
-            for keyword in [
-                "En cours",
-                "Terminé",
-                "Début",
-                "Fin",
-                "Route",
-                "Sens",
-                "Direction",
-                "Point particulier",
-                "Source",
-                "Observé",
-                "Détails",
-                "Fiabilité",
-            ]:
-
-                position = page_text.find(keyword)
-
-                if position >= 0:
-                    useful_parts.append(
-                        page_text[position:position + 250]
-                    )
-
-            description = (
-                title + ". " +
-                " | ".join(useful_parts)
-            )
-
-            description = description[:1800]
-
-            guid = make_guid(event_url)
-
-            events[guid] = {
-                "title": f"[{category}] {title}",
-                "link": event_url,
-                "description": description,
-                "category": category,
-            }
-
-        except Exception as error:
-
-            print(
-                "Erreur fiche :",
-                event_url,
-                error
-            )
-
-    return events
+    return text
 
 
-# --------------------------------------------------
-# LECTURE DE L'ANCIEN FLUX
-# --------------------------------------------------
+# ==================================================
+# EXTRACTION DU DEPARTEMENT 16
+# ==================================================
 
-def load_old_items():
+def extract_department(text):
 
-    if not os.path.exists(RSS_FILE):
-        return {}
+    pattern = (
+        r"Département\s*16\s*"
+        r"\(\s*Charente\s*\)"
+        r"(.*?)"
+        r"(?=Département\s*\d{1,2}\s*\(|\Z)"
+    )
 
-    try:
+    match = re.search(
+        pattern,
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
 
-        tree = ET.parse(RSS_FILE)
-        channel = tree.getroot().find("channel")
+    if not match:
+        print(
+            "Aucun événement Charente dans cette source."
+        )
+        return []
 
-        if channel is None:
-            return {}
+    section = match.group(1)
 
-        old_items = {}
+    events = []
 
-        for item in channel.findall("item"):
+    for line in section.splitlines():
 
-            guid = item.findtext("guid", "")
+        line = clean_text(line)
 
-            if not guid:
-                continue
+        line = line.lstrip("*•- ").strip()
 
-            old_items[guid] = {
-                "title": item.findtext("title", ""),
-                "link": item.findtext("link", ""),
-                "description": item.findtext(
-                    "description", ""
-                ),
-                "category": item.findtext(
-                    "category", ""
-                ),
-                "pubDate": item.findtext(
-                    "pubDate", ""
-                ),
-            }
+        if len(line) < 20:
+            continue
 
-        return old_items
+        if line.lower().startswith((
+            "index",
+            "sélection",
+            "zone :",
+            "importance :",
+            "événements :",
+            "du ",
+        )):
+            continue
 
-    except Exception as error:
+        events.append(line)
 
-        print("Erreur ancien RSS :", error)
-        return {}
+    # Suppression des doublons
+    return list(dict.fromkeys(events))
 
 
-# --------------------------------------------------
-# GENERATION DU FLUX RSS
-# --------------------------------------------------
+# ==================================================
+# CLASSIFICATION DES EVENEMENTS
+# ==================================================
 
-def write_feed(events):
+def classify_event(text, source_type):
 
-    old_items = load_old_items()
+    if source_type == "TRAVAUX":
+        return "TRAVAUX"
+
+    if re.search(
+        r"\b(accident|collision|carambolage)\b",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        return "ACCIDENTS"
+
+    return "INFO TRAFIC"
+
+
+# ==================================================
+# CREATION DES ARTICLES
+# ==================================================
+
+def build_events(source, lines):
+
+    articles = {}
+
+    for description in lines:
+
+        category = classify_event(
+            description,
+            source["type"],
+        )
+
+        guid_source = (
+            category + "|" + description.lower()
+        )
+
+        guid = hashlib.sha256(
+            guid_source.encode("utf-8")
+        ).hexdigest()
+
+        title = (
+            "[" + category + "] "
+            + description[:180]
+        )
+
+        full_description = (
+            "Hits 1 - Info Trafic Charente\n\n"
+            "Département : Charente (16)\n"
+            "Catégorie : " + category + "\n"
+            "Source : Bison Futé\n"
+            "Rubrique : " + source["name"] + "\n\n"
+            + description
+            + "\n\nDonnées officielles Bison Futé."
+        )
+
+        articles[guid] = {
+            "title": title,
+            "description": full_description,
+            "link": source["url"],
+            "category": category,
+        }
+
+    return articles
+
+
+# ==================================================
+# GENERATION DU RSS
+# ==================================================
+
+def generate_rss(articles):
 
     now = datetime.now(timezone.utc)
 
-    combined = dict(old_items)
-
-    for guid, event in events.items():
-
-        previous = combined.get(guid)
-
-        if previous:
-            event["pubDate"] = previous.get(
-                "pubDate",
-                format_datetime(now)
-            )
-        else:
-            event["pubDate"] = format_datetime(now)
-
-        combined[guid] = event
-
-    # Conservation des 100 dernières fiches
-    ordered = list(combined.items())[-MAX_ITEMS:]
-
     rss = ET.Element(
         "rss",
-        version="2.0"
+        version="2.0",
     )
 
-    channel = ET.SubElement(rss, "channel")
-
-    ET.SubElement(channel, "title").text = (
-        "Hits 1 - Info Trafic Charente"
+    channel = ET.SubElement(
+        rss,
+        "channel",
     )
 
-    ET.SubElement(channel, "link").text = (
-        "https://livetrafik.com/fr"
+    ET.SubElement(
+        channel,
+        "title",
+    ).text = "Hits 1 - Info Trafic Charente"
+
+    ET.SubElement(
+        channel,
+        "link",
+    ).text = (
+        "https://github.com/"
+        "HITS1radio/charente-traffic-rss"
     )
 
-    ET.SubElement(channel, "description").text = (
-        "Accidents, travaux et informations "
-        "routières en Charente."
+    ET.SubElement(
+        channel,
+        "description",
+    ).text = (
+        "Accidents, travaux, chantiers et "
+        "informations routières en Charente."
     )
 
-    ET.SubElement(channel, "language").text = "fr-FR"
+    ET.SubElement(
+        channel,
+        "language",
+    ).text = "fr-FR"
 
-    ET.SubElement(channel, "lastBuildDate").text = (
-        format_datetime(now)
-    )
+    ET.SubElement(
+        channel,
+        "generator",
+    ).text = "Hits 1 Charente Traffic RSS"
 
-    for guid, event in ordered:
+    ET.SubElement(
+        channel,
+        "lastBuildDate",
+    ).text = format_datetime(now)
 
-        item = ET.SubElement(channel, "item")
+    ET.SubElement(
+        channel,
+        "ttl",
+    ).text = "60"
 
-        ET.SubElement(item, "title").text = (
-            event["title"]
-        )
+    ordered = list(articles.items())[:MAX_ITEMS]
 
-        ET.SubElement(item, "link").text = (
-            event["link"]
-        )
+    for guid, article in ordered:
 
-        ET.SubElement(item, "description").text = (
-            event["description"]
+        item = ET.SubElement(
+            channel,
+            "item",
         )
 
         ET.SubElement(
             item,
+            "title",
+        ).text = article["title"]
+
+        ET.SubElement(
+            item,
+            "description",
+        ).text = article["description"]
+
+        ET.SubElement(
+            item,
+            "link",
+        ).text = article["link"]
+
+        ET.SubElement(
+            item,
             "guid",
-            isPermaLink="false"
+            isPermaLink="false",
         ).text = guid
 
-        ET.SubElement(item, "category").text = (
-            event["category"]
-        )
+        ET.SubElement(
+            item,
+            "category",
+        ).text = article["category"]
 
-        ET.SubElement(item, "pubDate").text = (
-            event.get("pubDate", format_datetime(now))
-        )
+        ET.SubElement(
+            item,
+            "pubDate",
+        ).text = format_datetime(now)
 
     ET.indent(rss, space="  ")
 
     ET.ElementTree(rss).write(
         RSS_FILE,
         encoding="utf-8",
-        xml_declaration=True
+        xml_declaration=True,
     )
 
-    print("RSS généré :", RSS_FILE)
-    print("Nombre d'articles :", len(ordered))
+    print("----------------------------------")
+    print("FLUX RSS GENERE")
+    print("Articles :", len(ordered))
+
+    for category in [
+        "ACCIDENTS",
+        "TRAVAUX",
+        "INFO TRAFIC",
+    ]:
+
+        count = sum(
+            1 for article in articles.values()
+            if article["category"] == category
+        )
+
+        print(category, ":", count)
+
+    print("----------------------------------")
 
 
-# --------------------------------------------------
+# ==================================================
 # PROGRAMME PRINCIPAL
-# --------------------------------------------------
+# ==================================================
 
 def main():
 
-    paris_now = datetime.now(PARIS)
+    now = datetime.now(PARIS)
 
     force = (
-        os.getenv("FORCE_UPDATE", "false").lower()
-        == "true"
+        __import__("os").getenv(
+            "FORCE_UPDATE",
+            "false",
+        ).lower() == "true"
     )
 
-    print("Heure française :", paris_now)
+    print("==================================")
+    print("HITS 1 - CHARente TRAFFIC RSS")
+    print("Heure française :", now)
+    print("==================================")
 
-    if not force and paris_now.hour not in ALLOWED_HOURS:
+    # Vérification des heures autorisées
+    if not force and now.hour not in ALLOWED_HOURS:
 
-        print("En dehors des horaires prévus.")
+        print("Hors horaires de mise à jour.")
         return
 
-    all_events = {}
+    all_articles = {}
 
-    for category, url in SOURCES.items():
+    successful_sources = 0
 
-        try:
+    for source in SOURCES:
 
-            events = fetch_events(category, url)
+        text = download_source(source)
 
-            all_events.update(events)
+        lines = extract_department(text)
 
-        except Exception as error:
-
-            print(
-                "Erreur source",
-                category,
-                ":",
-                error
-            )
-
-    if not all_events and not os.path.exists(RSS_FILE):
-
-        raise RuntimeError(
-            "Aucune donnée récupérée et aucun flux existant."
+        articles = build_events(
+            source,
+            lines,
         )
 
-    write_feed(all_events)
+        all_articles.update(articles)
+
+        successful_sources += 1
+
+        print(
+            source["name"],
+            ":",
+            len(articles),
+            "événement(s)",
+        )
+
+    # Ne jamais remplacer le flux si une source
+    # n'a pas pu être téléchargée.
+    if successful_sources != len(SOURCES):
+
+        raise RuntimeError(
+            "Toutes les sources n'ont pas été traitées."
+        )
+
+    generate_rss(all_articles)
 
 
 if __name__ == "__main__":
