@@ -6,75 +6,7 @@
     <description>Accidents, travaux, chantiers et informations routières en Charente.</description>
     <language>fr-FR</language>
     <generator>Hits 1 Charente Traffic RSS</generator>
-    <lastBuildDate>Fri, 18 Dec 2026 13:27:33 +0000</lastBuildDate>
+    <lastBuildDate>Sat, 19 Dec 2026 12:50:11 +0000</lastBuildDate>
     <ttl>60</ttl>
-    <item>
-      <title>[TRAVAUX] , de Saintes vers Limoges</title>
-      <description>Hits 1 - Info Trafic Charente
-
-Département : Charente (16)
-Catégorie : TRAVAUX
-Source : Bison Futé
-Rubrique : Chantiers en cours
-
-, de Saintes vers Limoges
-
-Données officielles Bison Futé.</description>
-      <link>https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/Evenementiel-DIR/cnir/RecapChantiersEnCours.html</link>
-      <guid isPermaLink="false">b8825b0e78805be70b62e71868c813844a55aa169874058d9996d3113a29b4db</guid>
-      <category>TRAVAUX</category>
-      <pubDate>Fri, 18 Dec 2026 13:27:33 +0000</pubDate>
-    </item>
-    <item>
-      <title>[TRAVAUX] entre les PR 40 et 36+500</title>
-      <description>Hits 1 - Info Trafic Charente
-
-Département : Charente (16)
-Catégorie : TRAVAUX
-Source : Bison Futé
-Rubrique : Chantiers en cours
-
-entre les PR 40 et 36+500
-
-Données officielles Bison Futé.</description>
-      <link>https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/Evenementiel-DIR/cnir/RecapChantiersEnCours.html</link>
-      <guid isPermaLink="false">08702825329eede84551d510e8ee2fb969e9edc4bc2181fee0283d99f81da7ce</guid>
-      <category>TRAVAUX</category>
-      <pubDate>Fri, 18 Dec 2026 13:27:33 +0000</pubDate>
-    </item>
-    <item>
-      <title>[TRAVAUX] de Taponnat-Fleurignac à Chasseneuil-sur-Bonnieure</title>
-      <description>Hits 1 - Info Trafic Charente
-
-Département : Charente (16)
-Catégorie : TRAVAUX
-Source : Bison Futé
-Rubrique : Chantiers en cours
-
-de Taponnat-Fleurignac à Chasseneuil-sur-Bonnieure
-
-Données officielles Bison Futé.</description>
-      <link>https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/Evenementiel-DIR/cnir/RecapChantiersEnCours.html</link>
-      <guid isPermaLink="false">4ad2d88ff472f95f4585af4948ca2585d0fdf3154affb3309243fdf5e91bcba4</guid>
-      <category>TRAVAUX</category>
-      <pubDate>Fri, 18 Dec 2026 13:27:33 +0000</pubDate>
-    </item>
-    <item>
-      <title>[TRAVAUX] Origine : DIRA Atlantique</title>
-      <description>Hits 1 - Info Trafic Charente
-
-Département : Charente (16)
-Catégorie : TRAVAUX
-Source : Bison Futé
-Rubrique : Chantiers en cours
-
-Origine : DIRA Atlantique
-
-Données officielles Bison Futé.</description>
-      <link>https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/Evenementiel-DIR/cnir/RecapChantiersEnCours.html</link>
-      <guid isPermaLink="false">0d38b411e4c7aac736c160fb3cd93d9e18240dd90db99c218a32524a37e180f0</guid>
-      <category>TRAVAUX</category>
-      <pubDate>Fri, 18 Dec 2026 13:27:33 +0000</pubDate>
-    </item>
   </channel>
 </rss>
